@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>多 Agent 交互设计与实现</title>
+  <style>
+    :root {
+      --bg: #f2efe8;
+      --panel: rgba(255, 252, 246, 0.88);
+      --line: #c6b9a4;
+      --text: #1d1a15;
+      --muted: #6b6256;
+      --accent: #0b6e4f;
+      --accent-2: #d17b0f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Noto Serif SC", "Source Han Serif SC", serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at top left, rgba(209, 123, 15, 0.18), transparent 32%),
+        radial-gradient(circle at bottom right, rgba(11, 110, 79, 0.22), transparent 38%),
+        linear-gradient(135deg, #ece3d6 0%, #f8f3ea 100%);
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .app {
+      width: min(980px, 100%);
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      box-shadow: 0 18px 50px rgba(50, 40, 22, 0.12);
+      overflow: hidden;
+      backdrop-filter: blur(10px);
+    }
+    .hero {
+      padding: 28px 28px 16px;
+      border-bottom: 1px solid rgba(198, 185, 164, 0.8);
+    }
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: clamp(28px, 4vw, 46px);
+      line-height: 1.1;
+    }
+    .hero p {
+      margin: 0;
+      color: var(--muted);
+      max-width: 720px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+    }
+    .panel {
+      padding: 24px 28px 28px;
+    }
+    .side {
+      border-left: 1px solid rgba(198, 185, 164, 0.8);
+      background: rgba(250, 246, 239, 0.82);
+    }
+    textarea, input, button {
+      width: 100%;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      font: inherit;
+    }
+    textarea, input {
+      padding: 14px 16px;
+      background: rgba(255, 255, 255, 0.7);
+      color: var(--text);
+      margin-bottom: 14px;
+    }
+    textarea { min-height: 140px; resize: vertical; }
+    button {
+      padding: 14px 16px;
+      cursor: pointer;
+      background: linear-gradient(135deg, var(--accent), #084c38);
+      color: white;
+      font-weight: 700;
+    }
+    .tag {
+      display: inline-block;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(209, 123, 15, 0.12);
+      color: var(--accent-2);
+      font-size: 13px;
+      margin-bottom: 14px;
+    }
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
+      line-height: 1.6;
+      color: var(--text);
+    }
+    .result {
+      min-height: 320px;
+      padding: 18px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.58);
+      border: 1px solid rgba(198, 185, 164, 0.8);
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 14px;
+      margin: 10px 0 16px;
+    }
+    @media (max-width: 820px) {
+      .grid { grid-template-columns: 1fr; }
+      .side { border-left: none; border-top: 1px solid rgba(198, 185, 164, 0.8); }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="hero">
+      <div class="tag">Industrial Multi-Agent Demo</div>
+      <h1>基于自然语言模型的多 Agent 交互设计与实现</h1>
+      <p>演示任务分解、角色协同、工具调用、结果汇总与会话存储。没有外部模型密钥时，会自动降级到本地 Mock 模式。</p>
+    </section>
+    <section class="grid">
+      <section class="panel">
+        <input id="sessionId" value="demo-session" placeholder="会话 ID">
+        <textarea id="message" placeholder="例如：请分析一个偏工业化的多 Agent 系统需要哪些模块，并生成一份技术方案。"></textarea>
+        <button id="submitBtn">发送任务</button>
+      </section>
+      <aside class="panel side">
+        <div class="meta" id="meta">等待调用</div>
+        <div class="result"><pre id="result">结果会显示在这里。</pre></div>
+      </aside>
+    </section>
+  </main>
+
+  <script>
+    const btn = document.getElementById("submitBtn");
+    const message = document.getElementById("message");
+    const sessionId = document.getElementById("sessionId");
+    const result = document.getElementById("result");
+    const meta = document.getElementById("meta");
+
+    btn.addEventListener("click", async () => {
+      const payload = {
+        session_id: sessionId.value.trim() || "demo-session",
+        message: message.value.trim(),
+      };
+      if (!payload.message) {
+        meta.textContent = "请输入任务内容";
+        return;
+      }
+
+      btn.disabled = true;
+      meta.textContent = "处理中";
+      result.textContent = "";
+
+      try {
+        const response = await fetch("/api/v1/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await response.json();
+        result.textContent = data.answer || JSON.stringify(data, null, 2);
+        meta.textContent = `模式: ${data.mode} | 子任务数: ${data.subtasks.length}`;
+      } catch (error) {
+        result.textContent = String(error);
+        meta.textContent = "请求失败";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
